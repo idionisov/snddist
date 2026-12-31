@@ -2,144 +2,36 @@ package: Python-modules
 version: "1.0"
 requires:
   - Python
-  - FreeType
-  - libpng
 build_requires:
-  - curl
-prepend_path:
-  PYTHONPATH: $PYTHON_MODULES_ROOT/lib/python$PYVSN/site-packages:$PYTHONPATH
-prefer_system: (?!slc5)
-prefer_system_check: |
-  python3 -c 'import wheel, matplotlib,numpy,scipy,certifi,IPython,ipywidgets,ipykernel,jupyter_server.serverapp,metakernel,sklearn,six,pymongo,mongoengine,pytest,pylint,yaml'
-  if [ $? -ne 0 ]
-  then
-      printf "Required Python modules are missing. You can install them with pip3:\n  pip3 install matplotlib numpy scipy certifi ipython ipywidgets ipykernel notebook metakernel scikit-learn six pymongo mongoengine pytest pylint pyyaml\n"
-      exit 1
-  fi
+  - alibuild-recipe-tools
 ---
-#!/bin/bash -ex
-
-if [[ ! $PYTHON_VERSION ]]; then
-  cat <<EoF
-Building our own Python modules.
-If you want to avoid this please install the following modules (pip recommended):
-
-  - matplotlib
-  - numpy
-  - certifi
-  - ipython
-  - ipywidgets
-  - ipykernel
-  - notebook
-  - metakernel
-  - scipy
-  - scikit-learn
-  - six
-  - mock
-  - future
-  - pymongo
-  - mongoengine
-  - pytest
-  - pylint
-  - pyyaml
-  - psutil
-EoF
+#!/bin/bash -e
+# The Python modules used by sndsw are installed into the active virtualenv
+# (the same one that provides Python, see python.sh), not into $INSTALLROOT.
+# Modules already present in the virtualenv are left untouched, so you are free
+# to upgrade them with pip. The modulefile written below re-activates this
+# virtualenv whenever sndsw is loaded with alienv.
+if [ -z "$VIRTUAL_ENV" ]; then
+  echo "No Python virtualenv active: source <path-to-venv>/bin/activate"
+  exit 1
 fi
 
-# Force pip installation of packages found in current PYTHONPATH
-unset PYTHONPATH
+# Unpinned on purpose: pip picks the newest releases supporting this Python.
+python3 -m pip install --disable-pip-version-check \
+  numpy scipy matplotlib pandas pyyaml scikit-learn \
+  pymongo mongoengine future six pytest requests \
+  uproot awkward tqdm setuptools wheel
 
-# The X.Y in pythonX.Y
-export PYVER=$(python3 -c 'import distutils.sysconfig; print(distutils.sysconfig.get_python_version())')
-
-# Install as much as possible with pip. Packages are installed one by one as we
-# are not sure that pip exits with nonzero in case one of the packages failed.
-export PYTHONUSERBASE=$INSTALLROOT
-python3 -m pip install --upgrade pip
-
-# Install setuptools upfront, since this seems to create issues now...
-python3 -m pip install -IU "setuptools < 60.0"
-python3 -m pip install --upgrade setuptools wheel
-python3 -m pip install -IU numpy
-
-for X in "mock"          \
-         "certifi"   \
-         "ipython"       \
-         "ipywidgets"    \
-         "ipykernel"    \
-         "notebook"      \
-         "metakernel"   \
-         "scipy"         \
-         "scikit-learn" \
-         "matplotlib"    \
-         "six"                  \
-         "future"               \
-         "pymongo"      \
-         "pytest"        \
-         "pylint"        \
-         "PyYAML"          \
-         "psutil"       \
-         "requests"     \
-         "mongoengine" 
-do
-  if [ -d "$VIRTUAL_ENV" ]; then
-    python3 -m pip install $X
-  else
-    python3 -m pip install --user $X
-fi
-done
-
-# for some unknown reason lib directory created with access only for user
-if [ ! -d "$PYTHONUSERBASE/lib" ]; then
-  cp -r "$VIRTUAL_ENV/lib" "$PYTHONUSERBASE/lib"
-fi
-if [ ! -d "$PYTHONUSERBASE/bin" ]; then
-  cp -r "$VIRTUAL_ENV/bin" "$PYTHONUSERBASE/bin"
-fi
-
-chmod -R 755 $PYTHONUSERBASE/lib
-unset PYTHONUSERBASE
-
-# Test if matplotlib can be loaded
-env PYTHONPATH="$INSTALLROOT/lib/python$PYVER/site-packages" python3 -c 'import matplotlib'
-
-# Remove unneeded stuff
-rm -rvf $INSTALLROOT/share            \
-        $INSTALLROOT/lib/python*/test
-find $INSTALLROOT/lib/python*                                              \
-     -mindepth 2 -maxdepth 2 -type d -and \( -name test -or -name tests \) \
-     -exec rm -rvf '{}' \;
-
-# Fix shebangs to point to the correct Python from the runtime environment
-grep -IlRE '#!.*python' $INSTALLROOT/bin | \
-  xargs -n1 perl -p -i -e 's|^#!.*/python|#!/usr/bin/env python|'
-
-# Test whether we can load Python modules (this is not obvious as some of them
-# do not indicate some of their dependencies and break at runtime).
-PYTHONPATH=$INSTALLROOT/lib64/python$PYVER/site-packages:$INSTALLROOT/lib/python$PYVER/site-packages:$PYTHONPATH \
-  python3 -c 'import matplotlib,numpy,scipy,certifi,IPython,ipywidgets,ipykernel,metakernel,sklearn,six,pymongo,mongoengine,pytest,pylint'
+# Fail now, not at runtime, if something is not importable with this Python.
+python3 -c 'import numpy, scipy, matplotlib, pandas, yaml, sklearn, pymongo, mongoengine, past, six, pytest, requests, uproot, awkward, tqdm'
+python3 -m pip freeze > "$INSTALLROOT/requirements-frozen.txt"
 
 # Modulefile
-MODULEDIR="$INSTALLROOT/etc/modulefiles"
-MODULEFILE="$MODULEDIR/$PKGNAME"
-mkdir -p "$MODULEDIR"
-cat > "$MODULEFILE" <<EoF
-#%Module1.0
-proc ModulesHelp { } {
-  global version
-  puts stderr "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-}
-set version $PKGVERSION-@@PKGREVISION@$PKGHASH@@
-module-whatis "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-# Dependencies
-module load BASE/1.0 ${PYTHON_VERSION:+Python/$PYTHON_VERSION-$PYTHON_REVISION} ${ALIEN_RUNTIME_VERSION:+AliEn-Runtime/$ALIEN_RUNTIME_VERSION-$ALIEN_RUNTIME_REVISION}
-# Our environment
-setenv PYVSN $PYVER
-setenv PYTHON_MODULES_ROOT \$::env(BASEDIR)/$PKGNAME/\$version
-prepend-path PATH $::env(PYTHON_MODULES_ROOT)/bin
-prepend-path LD_LIBRARY_PATH $::env(PYTHON_MODULES_ROOT)/lib64
-prepend-path LD_LIBRARY_PATH $::env(PYTHON_MODULES_ROOT)/lib
-$([[ ${ARCHITECTURE:0:3} == osx ]] && echo "prepend-path DYLD_LIBRARY_PATH $::env(PYTHON_MODULES_ROOT)/lib64" && \
-                                      echo "prepend-path DYLD_LIBRARY_PATH $::env(PYTHON_MODULES_ROOT)/lib")
-prepend-path PYTHONPATH $::env(PYTHON_MODULES_ROOT)/lib/python$PYVER/site-packages
+mkdir -p "$INSTALLROOT/etc/modulefiles"
+alibuild-generate-module > "$INSTALLROOT/etc/modulefiles/$PKGNAME"
+cat >> "$INSTALLROOT/etc/modulefiles/$PKGNAME" <<EoF
+# Activate the Python virtualenv used to build this software stack
+setenv VIRTUAL_ENV $VIRTUAL_ENV
+prepend-path PATH $VIRTUAL_ENV/bin
+unsetenv PYTHONHOME
 EoF

@@ -1,42 +1,41 @@
 package: XercesC
-version: v3.2.2
+version: "%(tag_basename)s"
+tag: v3.3.0
 source: https://github.com/apache/xerces-c
 build_requires:
-  - GCC-Toolchain:(?!osx)
+  - GCC-Toolchain
+  - CMake
+  - ninja
+  - alibuild-recipe-tools
 env:
   XERCESC_INST_DIR: "$XERCESC_ROOT"
   XERCESCINST: "$XERCESC_ROOT"
   XERCESCROOT: "$XERCESC_ROOT"
+prefer_system: .*
+prefer_system_check: |
+  #!/bin/bash -e
+  XERCESC_ROOT_EFF=${XERCESC_ROOT:-${CMAKE_PREFIX_PATH%%:*}}
+  ls $XERCESC_ROOT_EFF/bin > /dev/null && \
+  ls $XERCESC_ROOT_EFF/include/xercesc/ > /dev/null && \
+  ls $XERCESC_ROOT_EFF/lib/libxerces-c.so > /dev/null
 ---
-#!/bin/sh
-cd $SOURCEDIR
-autoreconf -i
-cd - 
-echo "command $SOURCEDIR configure --prefix $INSTALLROOT CFLAGS $CFLAGS CXXFLAGS=$CFLAGS"
-$SOURCEDIR/configure --prefix=$INSTALLROOT CFLAGS="$CFLAGS" CXXFLAGS="$CFLAGS"
-make ${JOBS+-j $JOBS}
-make install
+#!/bin/bash -e
+# Xerces-C >= 3.2 has a CMake build, which needs no autotools.
+cmake -S "$SOURCEDIR" -B .                    \
+      -G Ninja                                \
+      -DCMAKE_INSTALL_PREFIX="$INSTALLROOT"   \
+      -DCMAKE_INSTALL_LIBDIR=lib              \
+      -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE"  \
+      -DCMAKE_CXX_STANDARD="$CMAKE_CXX_STANDARD" \
+      -Dnetwork-accessor=socket               \
+      -Dtranscoder=gnuiconv
+cmake --build . ${JOBS:+-j$JOBS} --target install
 
 # Modulefile
-MODULEDIR="$INSTALLROOT/etc/modulefiles"
-MODULEFILE="$MODULEDIR/$PKGNAME"
-mkdir -p "$MODULEDIR"
-cat > "$MODULEFILE" <<EoF
-#%Module1.0
-proc ModulesHelp { } {
-  global version
-  puts stderr "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-}
-set version $PKGVERSION-@@PKGREVISION@$PKGHASH@@
-module-whatis "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-# Dependencies
-module load BASE/1.0
-# Our environment
-setenv XERCESC_ROOT \$::env(BASEDIR)/$PKGNAME/\$version
-setenv XERCESCROOT \$::env(XERCESC_ROOT)
-setenv XERCESC_INST_DIR \$::env(XERCESC_ROOT)
-setenv XERCESCINST \$::env(XERCESC_ROOT)
-prepend-path PATH \$::env(XERCESC_ROOT)/bin
-prepend-path LD_LIBRARY_PATH \$::env(XERCESC_ROOT)/lib
-$([[ ${ARCHITECTURE:0:3} == osx ]] && echo "prepend-path DYLD_LIBRARY_PATH \$::env(XERCESC_ROOT)/lib")
+mkdir -p "$INSTALLROOT/etc/modulefiles"
+alibuild-generate-module --bin --lib > "$INSTALLROOT/etc/modulefiles/$PKGNAME"
+cat >> "$INSTALLROOT/etc/modulefiles/$PKGNAME" <<EoF
+setenv XERCESCROOT \$PKG_ROOT
+setenv XERCESC_INST_DIR \$PKG_ROOT
+setenv XERCESCINST \$PKG_ROOT
 EoF

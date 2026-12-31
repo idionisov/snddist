@@ -1,26 +1,62 @@
-# Installing requirements
+# Building sndsw
 
-### Debian based distributions
+Python is not built by aliBuild: it comes from a Python virtualenv, which must be active when running aliBuild. The Python version of the virtualenv is part of the package hashes, so switching to another Python version rebuilds everything that depends on it.
+
+## System requirements
+
+Compiler (C, C++ and Fortran), Perl, Python with its headers, X11/OpenGL headers, Kerberos, ncurses and Environment Modules are needed from the system.
+
+Fedora:
+
+```bash
+sudo dnf install -y gcc-c++ gcc-gfortran make git curl rsync patch bison flex perl \
+  python3.15-devel libX11-devel libXpm-devel libXft-devel libXext-devel \
+  mesa-libGL-devel mesa-libGLU-devel krb5-devel ncurses-devel environment-modules
+```
+
+Debian/Ubuntu (use the newest `python3.X` your release ships):
+
+```bash
+sudo apt install -y g++ gfortran make git curl rsync patch bison flex perl \
+  python3.X-dev python3.X-venv libx11-dev libxpm-dev libxft-dev libxext-dev \
+  libgl-dev libglu1-mesa-dev libkrb5-dev libncurses-dev environment-modules
+```
+
+Check for taken and missing packages with `aliDoctor sndsw -c snddist --defaults release`
+
+## Build
+
+To use newest python version for your OS:
 
 ```
-sudo apt update
-sudo apt upgrade
-sudo apt install -y \
-  build-essential gfortran cmake \
-  autoconf automake libtool libtool-bin pkg-config autopoint texinfo gettext \
-  bison flex libbz2-dev libncurses-dev libglu1-mesa-dev \
-  libx11-dev libxpm-dev libxext-dev libxft-dev \
-  libfreetype6-dev libxml2-dev libpng-dev libssl-dev \
-  liblzma-dev libgsl-dev libzmq3-dev libfabric-dev \
-  python3-wheel libcurl4-openssl-dev uuid gtk-doc-tools \
-  libxmu-dev libxpm-dev libfabric-bin python3-distutils-extra \
-  gcc-11 g++-11 python3-virtualenv libnsl-dev libxxhash-dev \
-  libzstd-dev liblzma-dev libglew-dev libcfitsio-dev libblas-dev \
-  libopenblas-dev
-
-# Make sure python dvelopment tools and virtial environmnets are installed
-sudo apt install python3 python3-venv python3-dev
+sndlhc/
+  snddist/
+  sndsw/
+  venv/
 ```
+
+```bash
+cd sndlhc
+python3.15 -m venv venv
+source venv/bin/activate
+# python3-config is not part of a virtualenv; point it at the matching Python
+ln -sf "$(command -v python3.15-config)" venv/bin/python3-config
+pip install --upgrade pip alibuild
+aliBuild build sndsw -c snddist --defaults release
+```
+
+The `Python-modules` package installs the Python modules sndsw needs (numpy,
+scipy, matplotlib, pandas, ...) into the virtualenv if they are missing.
+
+## Use
+
+```bash
+cd sndlhc
+source venv/bin/activate   # aliBuild/alienv live in the virtualenv
+alienv enter sndsw/latest
+```
+
+Loading sndsw also activates the virtualenv it was built with.
 
 # alidist
 Recipes to build ALICE SW
@@ -157,7 +193,3 @@ Assuming the user has read the openstack instructions and created a virtual mach
   - aliBuild build sndsw -c snddist
   - alienv enter sndsw/latest 
   - for openGL / eventDisplay: export LIBGL_ALWAYS_INDIRECT=1
-  
-
-   
-

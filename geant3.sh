@@ -1,19 +1,27 @@
 package: GEANT3
 version: "%(tag_basename)s"
-tag: v4-1
+tag: v4-5
 requires:
   - ROOT
   - VMC
 build_requires:
   - CMake
-  - "Xcode:(osx.*)"
+  - alibuild-recipe-tools
 source: https://github.com/vmc-project/geant3
 prepend_path:
   LD_LIBRARY_PATH: "$GEANT3_ROOT/lib64"
   ROOT_INCLUDE_PATH: "$GEANT3_ROOT/include/TGeant3"
+prefer_system_check: |
+  #!/bin/bash -e
+  ls $GEANT3_ROOT/ > /dev/null && \
+  ls $GEANT3_ROOT/include > /dev/null && \
+  ls $GEANT3_ROOT/include/TGeant3 > /dev/null && \
+  ls $GEANT3_ROOT/include/TGeant3/TGeant3.h > /dev/null && \
+  ls $GEANT3_ROOT/lib64/libgeant321.so > /dev/null && \
+  true
 ---
 #!/bin/bash -e
-FVERSION=`gfortran --version | grep -i fortran | sed -e 's/.* //' | cut -d. -f1`
+FVERSION=$(gfortran --version | grep -i fortran | sed -e 's/.* //' | cut -d. -f1)
 SPECIALFFLAGS=""
 if [ $FVERSION -ge 10 ]; then
    echo "Fortran version $FVERSION"
@@ -23,31 +31,20 @@ cmake $SOURCEDIR -DCMAKE_INSTALL_PREFIX=$INSTALLROOT      \
                  -DCMAKE_BUILD_TYPE=$CMAKE_BUILD_TYPE     \
                  ${CXXSTD:+-DCMAKE_CXX_STANDARD=$CXXSTD}  \
                  -DCMAKE_SKIP_RPATH=TRUE \
-                 -DCMAKE_POLICY_DEFAULT_CMP0074=NEW       \
+		 -DCMAKE_POLICY_DEFAULT_CMP0074=NEW \
+                 -DCMAKE_C_FLAGS="$CFLAGS -std=gnu17" \
+		 -DCMAKE_POLICY_DEFAULT_CMP0144=NEW \
                  ${SPECIALFFLAGS:+-DCMAKE_Fortran_FLAGS="-fallow-argument-mismatch -fallow-invalid-boz -fno-tree-loop-distribute-patterns"}
 make ${JOBS:+-j $JOBS} install
 
 [[ ! -d $INSTALLROOT/lib64 ]] && ln -sf lib $INSTALLROOT/lib64
 
 # Modulefile
-MODULEDIR="$INSTALLROOT/etc/modulefiles"
-MODULEFILE="$MODULEDIR/$PKGNAME"
-mkdir -p "$MODULEDIR"
-cat > "$MODULEFILE" <<EoF
-#%Module1.0
-proc ModulesHelp { } {
-  global version
-  puts stderr "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-}
-set version $PKGVERSION-@@PKGREVISION@$PKGHASH@@
-module-whatis "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-# Dependencies
-module load BASE/1.0 ROOT/$ROOT_VERSION-$ROOT_REVISION VMC/$VMC_VERSION-$VMC_REVISION
-# Our environment
-set GEANT3_ROOT \$::env(BASEDIR)/$PKGNAME/\$version
-setenv GEANT3_ROOT \$GEANT3_ROOT
-setenv GEANT3DIR \$GEANT3_ROOT
-setenv G3SYS \$GEANT3_ROOT
-prepend-path LD_LIBRARY_PATH \$GEANT3_ROOT/lib64
-prepend-path ROOT_INCLUDE_PATH \$GEANT3_ROOT/include/TGeant3
+mkdir -p "$INSTALLROOT/etc/modulefiles"
+alibuild-generate-module --lib > "$INSTALLROOT/etc/modulefiles/$PKGNAME"
+cat >> "$INSTALLROOT/etc/modulefiles/$PKGNAME" <<EoF
+setenv GEANT3DIR \$PKG_ROOT
+setenv G3SYS \$PKG_ROOT
+prepend-path LD_LIBRARY_PATH \$PKG_ROOT/lib64
+prepend-path ROOT_INCLUDE_PATH \$PKG_ROOT/include/TGeant3
 EoF

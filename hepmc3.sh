@@ -1,42 +1,40 @@
 package: HepMC3
 version: "%(tag_basename)s"
+tag: "3.3.1"
 source: https://gitlab.cern.ch/hepmc/HepMC3.git
-tag: 3.3.0
 requires:
   - ROOT
 build_requires:
   - CMake
-  - GCC-Toolchain:(?!osx.*)
+  - GCC-Toolchain
+  - alibuild-recipe-tools
+env:
+  "HEPMC3": "$HEPMC3_ROOT"
+prepend_path:
+  "ROOT_INCLUDE_PATH": "$HEPMC3_ROOT/include"
+prefer_system_check: |
+  ls $HEPMC3_ROOT/include/HepMC3 && ls $HEPMC3_ROOT/lib/libHepMC3.so
 ---
 #!/bin/bash -e
+MODULEDIR="$INSTALLROOT/etc/modulefiles"
+MODULEFILE="$MODULEDIR/$PKGNAME"
+mkdir -p "$MODULEDIR"
+alibuild-generate-module --bin --lib > "${MODULEFILE}"
 
-cmake  $SOURCEDIR                           \
-       -DCMAKE_INSTALL_PREFIX=$INSTALLROOT  \
-       -DROOT_DIR=$ROOT_ROOT                \
+cmake  "$SOURCEDIR"                           \
+       -DCMAKE_INSTALL_PREFIX="$INSTALLROOT"  \
        -DCMAKE_INSTALL_LIBDIR=lib           \
-       -DHEPMC3_ENABLE_PYTHON=OFF
+       -DHEPMC3_ENABLE_PYTHON=OFF           \
+       -DROOT_DIR="$ROOT_ROOT"
 
 make ${JOBS+-j $JOBS}
 make install
 
 # Modulefile
-MODULEDIR="$INSTALLROOT/etc/modulefiles"
-MODULEFILE="$MODULEDIR/$PKGNAME"
-mkdir -p "$MODULEDIR"
-cat > "$MODULEFILE" <<EoF
-#%Module1.0
-proc ModulesHelp { } {
-  global version
-  puts stderr "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-}
-set version $PKGVERSION-@@PKGREVISION@$PKGHASH@@
-module-whatis "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-# Dependencies
-module load BASE/1.0 ${GCC_TOOLCHAIN_ROOT:+GCC-Toolchain/$GCC_TOOLCHAIN_VERSION-$GCC_TOOLCHAIN_REVISION} ${ROOT_VERSION:+ROOT/$ROOT_VERSION-$ROOT_REVISION}
+cat << EoF >> "$MODULEFILE"
 # Our environment
-setenv HEPMC3_ROOT \$::env(BASEDIR)/$PKGNAME/\$version
-prepend-path PATH \$::env(HEPMC3_ROOT)/bin
-prepend-path LD_LIBRARY_PATH \$::env(HEPMC3_ROOT)/lib
-prepend-path ROOT_INCLUDE_PATH \$::env(HEPMC3_ROOT)/include
-$([[ ${ARCHITECTURE:0:3} == osx ]] && echo "prepend-path DYLD_LIBRARY_PATH \$::env(HEPMC3_ROOT)/lib")
+set HEPMC3_ROOT \$::env(BASEDIR)/$PKGNAME/\$version
+prepend-path PATH \$HEPMC3_ROOT/bin
+prepend-path LD_LIBRARY_PATH \$HEPMC3_ROOT/lib
+prepend-path ROOT_INCLUDE_PATH \$HEPMC3_ROOT/include
 EoF

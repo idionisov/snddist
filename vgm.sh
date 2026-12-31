@@ -1,44 +1,55 @@
 package: vgm
 version: "%(tag_basename)s"
-tag: "v5-0-snd"
-source: https://github.com/SND-LHC/vgm
+tag: "v5-5-2"
+source: https://github.com/vmc-project/vgm.git
 requires:
   - ROOT
   - GEANT4
+  - XercesC
 build_requires:
   - CMake
+  - alibuild-recipe-tools
+prefer_system_check: |
+  #!/bin/bash -e
+  [[ -v VGM_ROOT ]] && \
+  ls $VGM_ROOT/include > /dev/null && \
+  ls $VGM_ROOT/include/BaseVGM > /dev/null && \
+  ls $VGM_ROOT/include/ClhepVGM > /dev/null && \
+  ls $VGM_ROOT/include/Geant4GM > /dev/null && \
+  ls $VGM_ROOT/include/RootGM > /dev/null && \
+  ls $VGM_ROOT/include/VGM > /dev/null && \
+  ls $VGM_ROOT/include/XmlVGM > /dev/null && \
+  ls $VGM_ROOT/lib > /dev/null && \
+  ls $VGM_ROOT/lib/libBaseVGM.a > /dev/null && \
+  ls $VGM_ROOT/lib/libClhepVGM.a > /dev/null && \
+  ls $VGM_ROOT/lib/libGeant4GM.a > /dev/null && \
+  ls $VGM_ROOT/lib/libRootGM.a > /dev/null && \
+  ls $VGM_ROOT/lib/libXmlVGM.a > /dev/null
 ---
 #!/bin/bash -e
-cmake "$SOURCEDIR" \
-  -DCMAKE_CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \
-  -DCMAKE_INSTALL_LIBDIR="lib"                 \
-  -DCMAKE_INSTALL_PREFIX="$INSTALLROOT"        \
-  ${CXXSTD:+-DCMAKE_CXX_STANDARD=$CXXSTD}
+rsync -a --delete --exclude '**/.git' "$SOURCEDIR"/ "$BUILDDIR/src/"
+# SND@LHC patch (was SND-LHC/vgm v5-0-snd): qualify ISolid in Geant4GM::MultiUnion
+sed -i -e 's|virtual ISolid\* ConstituentSolid(G4int index) const;|virtual VGM::ISolid* ConstituentSolid(G4int index) const;|' \
+       -e 's|#include "G4Transform3D.hh"|#include "G4Transform3D.hh"\n#include "G4Types.hh"|' \
+  "$BUILDDIR/src/packages/Geant4GM/include/Geant4GM/solids/MultiUnion.h"
+mkdir -p "$BUILDDIR/build" && cd "$BUILDDIR/build"
+cmake "$BUILDDIR/src" \
+  -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \
+  -DCMAKE_INSTALL_LIBDIR="lib"           \
+  -DCMAKE_INSTALL_PREFIX="$INSTALLROOT"  \
+  -DWITH_EXAMPLES=OFF                \
+  -DWITH_TEST=OFF                     \
+  ${XERCESC_ROOT:+-DXercesC_ROOT=$XERCESC_ROOT} \
+  -DCMAKE_POLICY_DEFAULT_CMP0074=NEW \
+  -DCMAKE_POLICY_DEFAULT_CMP0144=NEW \
+  -DBUILD_SHARED_LIBS=OFF
+#  ${XERCESC_ROOT:+-DXercesC_INCLUDE_DIR=$XERCESC_ROOT/include -DXercesC_LIBRARY=$XERCESC_ROOT/lib} \
 
 make ${JOBS+-j $JOBS} install
 
-# Relocation of .cmake files
-for CMAKE in $(find "$INSTALLROOT/lib" -name '*.cmake'); do
-  sed -ideleteme -e "s!$ROOTSYS!\$ENV{ROOTSYS}!g; s!$G4INSTALL!\$ENV{G4INSTALL}!g" "$CMAKE"
-done
-find "$INSTALLROOT/lib" -name '*deleteme' -delete || true
-
 # Modulefile
-MODULEDIR="$INSTALLROOT/etc/modulefiles"
-MODULEFILE="$MODULEDIR/$PKGNAME"
-mkdir -p "$MODULEDIR"
-cat > "$MODULEFILE" <<EoF
-#%Module1.0
-proc ModulesHelp { } {
-  global version
-  puts stderr "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-}
-set version $PKGVERSION-@@PKGREVISION@$PKGHASH@@
-module-whatis "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-# Dependencies
-module load BASE/1.0 GEANT4/$GEANT4_VERSION-$GEANT4_REVISION ROOT/$ROOT_VERSION-$ROOT_REVISION
-# Our environment
-set VGM_ROOT \$::env(BASEDIR)/$PKGNAME/\$version
-setenv VGM_ROOT \$VGM_ROOT
-prepend-path LD_LIBRARY_PATH \$VGM_ROOT/lib
+mkdir -p "$INSTALLROOT/etc/modulefiles"
+alibuild-generate-module --lib > "$INSTALLROOT/etc/modulefiles/$PKGNAME"
+cat >> "$INSTALLROOT/etc/modulefiles/$PKGNAME" <<EoF
+setenv VGM_ROOT \$PKG_ROOT
 EoF

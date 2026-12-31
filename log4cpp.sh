@@ -1,37 +1,30 @@
 package: log4cpp
+version: "%(tag_basename)s"
+tag: "REL_1.1.6_Mar_12_2026"
 source: https://git.code.sf.net/p/log4cpp/codegit
-version: 1b9f8f7c031d6947c7468d54bc1da4b2f414558d
 requires:
-  - GCC-Toolchain:(?!osx)
+  - GCC-Toolchain
 build_requires:
   - autotools
+  - alibuild-recipe-tools
 env:
   LOG4_ROOT: "$LOG4CPP_ROOT"
+prefer_system_check: |
+  ls $LOG4CPP_ROOT/include/ > /dev/null && \
+  ls $LOG4CPP_ROOT/lib/ > /dev/null && \
+  true
 ---
 #!/bin/bash -ex
 rsync -a $SOURCEDIR/* .
+# automake's default GNU strictness requires a top-level README;
+# the 1.1.6 tarball ships only README.md.
+cp -f README.md README
 ./autogen.sh
 ./configure          --prefix=$INSTALLROOT  \
 		     --enable-shared
 make ${JOBS+-j$JOBS}
 make install
 
-# Modulefile support
-MODULEDIR="$INSTALLROOT/etc/modulefiles"
-MODULEFILE="$MODULEDIR/$PKGNAME"
-mkdir -p "$MODULEDIR"
-cat > "$MODULEFILE" <<EoF
-#%Module1.0
-proc ModulesHelp { } {
-  global version
-  puts stderr "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-}
-set version $PKGVERSION-@@PKGREVISION@$PKGHASH@@
-module-whatis "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-# Dependencies
-module load BASE/1.0
-# Our environment
-setenv LOG4CPP_ROOT \$::env(BASEDIR)/$PKGNAME/\$version
-prepend-path PATH \$::env(LOG4CPP_ROOT)/bin
-prepend-path LD_LIBRARY_PATH \$::env(LOG4CPP_ROOT)/lib
-EoF
+# Modulefile
+mkdir -p "$INSTALLROOT/etc/modulefiles"
+alibuild-generate-module --bin --lib > "$INSTALLROOT/etc/modulefiles/$PKGNAME"

@@ -1,6 +1,6 @@
 package: alibuild-recipe-tools
-version: "0.2.2"
-tag: "v0.2.2"
+version: "%(tag_basename)s"
+tag: "v0.4.0"
 source: https://github.com/alisw/alibuild-recipe-tools
 ---
 mkdir -p $INSTALLROOT/bin

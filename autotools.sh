@@ -1,28 +1,33 @@
 package: autotools
 version: "%(tag_basename)s"
-tag: v1.6.3
+tag: v1.6.4
+license: GPL-3.0
 source: https://github.com/alisw/autotools
 prefer_system: "(?!slc5|slc6)"
 prefer_system_check: |
-  export PATH=$PATH:$(brew --prefix gettext || true)/bin;
+  export PATH=$PATH:$(brew --prefix gettext || true)/bin:$(brew --prefix texinfo || true)/bin;
   which autoconf && which m4 && which automake && which makeinfo && which aclocal && which pkg-config && which autopoint && which libtool;
   if [ $? -ne 0 ]; then printf "One or more autotools packages are missing on your system.\n * On a RHEL-compatible system you probably need: autoconf automake texinfo gettext gettext-devel libtool\n * On an Ubuntu-like system you probably need: autoconf automake autopoint texinfo gettext libtool libtool-bin pkg-config\n * On macOS you need: brew install autoconf automake gettext pkg-config"; exit 1; fi
 prepend_path:
   PKG_CONFIG_PATH: $(pkg-config --debug 2>&1 | grep 'Scanning directory' | sed -e "s/.*'\(.*\)'/\1/" | xargs echo | sed -e 's/ /:/g')
 build_requires:
- - termcap
- - make
+  - termcap
+  - make
 ---
 #!/bin/bash -e
 
 unset CXXFLAGS
-unset CFLAGS
+export CFLAGS="-std=gnu17 -Wno-implicit-function-declaration -Wno-implicit-int -Wno-int-conversion -Wno-incompatible-pointer-types"
 export EMACS=no
 
 case $ARCHITECTURE in
   slc6*) USE_AUTORECONF=${USE_AUTORECONF:="false"} ;;
   *) USE_AUTORECONF=${USE_AUTORECONF:="true"} ;;
 esac
+
+command -v autoreconf > /dev/null || USE_AUTORECONF=false
+NOREGEN=()
+$USE_AUTORECONF || NOREGEN=(ACLOCAL=true AUTOCONF=true AUTOMAKE=true AUTOHEADER=true MAKEINFO=true)
 
 echo "Building ALICE autotools. To avoid this install autoconf, automake, autopoint, texinfo, pkg-config."
 
@@ -38,22 +43,23 @@ export PATH=$INSTALLROOT/bin:$PATH
 export LD_LIBRARY_PATH=$INSTALLROOT/lib:$LD_LIBRARY_PATH
 
 # help2man
-if [ -d help2man* ]; then
-  pushd help2man*
-    ./configure --disable-dependency-tracking --prefix $INSTALLROOT
-    make ${JOBS+-j $JOBS}
-    make install
-    hash -r
-  popd
-fi
-
-# m4 -- requires: nothing special
-pushd m4*
-  sed -i '1 i @documentencoding ISO-8859-1' doc/m4.texi
-  $USE_AUTORECONF && autoreconf -ivf
+if pushd help2man*; then
   ./configure --disable-dependency-tracking --prefix $INSTALLROOT
   make ${JOBS+-j $JOBS}
   make install
+  hash -r
+  popd
+fi
+
+pushd m4*
+  sed -i.bak '1i\
+@documentencoding ISO-8859-1
+' doc/m4.texi
+  rm -f doc/m4.texi.bak
+  $USE_AUTORECONF && autoreconf -ivf
+  ./configure --disable-dependency-tracking --prefix $INSTALLROOT
+  make "${NOREGEN[@]}" ${JOBS+-j $JOBS}
+  make "${NOREGEN[@]}" install
   hash -r
 popd
 
@@ -63,40 +69,36 @@ popd
 pushd autoconf*
   $USE_AUTORECONF && autoreconf -ivf
   ./configure --prefix $INSTALLROOT
-  make MAKEINFO=true ${JOBS+-j $JOBS}
-  make MAKEINFO=true install
+  make "${NOREGEN[@]}" MAKEINFO=true ${JOBS+-j $JOBS}
+  make "${NOREGEN[@]}" MAKEINFO=true install
   hash -r
 popd
 
 # libtool -- requires: m4
 pushd libtool*
   ./configure --disable-dependency-tracking --prefix $INSTALLROOT --enable-ltdl-install
-  make ${JOBS+-j $JOBS}
-  make install
+  make "${NOREGEN[@]}" ${JOBS+-j $JOBS}
+  make "${NOREGEN[@]}" install
   hash -r
 popd
 
-# Do not judge me. I am simply trying to float.
-# Apparently slc6 needs a different order compared
-# to the rest.
-case $ARCHITECTURE in
-  slc6*|ubuntu14*)
-    # automake -- requires: m4, autoconf, gettext
-    pushd automake*
-      $USE_AUTORECONF && [ -e bootstrap ] && sh ./bootstrap
-      ./configure --prefix $INSTALLROOT
-      make MAKEINFO=true ${JOBS+-j $JOBS}
-      make MAKEINFO=true install
-      hash -r
-    popd
-  ;;
-  *) ;;
-esac
+pushd automake*
+  if $USE_AUTORECONF && [ -e bootstrap ]; then sh ./bootstrap; fi
+  ./configure --prefix $INSTALLROOT
+  make "${NOREGEN[@]}" MAKEINFO=true ${JOBS+-j $JOBS}
+  make "${NOREGEN[@]}" MAKEINFO=true install
+  hash -r
+popd
 
 
 # gettext -- requires: nothing special
 pushd gettext*
   $USE_AUTORECONF && autoreconf -ivf
+  for parser in gettext-runtime/intl/plural gettext-tools/src/cldr-plural \
+                gettext-tools/src/po-gram-gen; do
+    if [ -f "$parser.c" ]; then touch "$parser.c"; fi
+  done
+
   ./configure --prefix $INSTALLROOT \
               --without-xz \
               --without-bzip2 \
@@ -111,26 +113,10 @@ pushd gettext*
               --disable-dependency-tracking \
 	      --without-emacs \
               --disable-silent-rules
-  make ${JOBS+-j $JOBS}
-  make install
+  make "${NOREGEN[@]}" ${JOBS+-j $JOBS}
+  make "${NOREGEN[@]}" install
   hash -r
 popd
-
-# Do not judge me. I am simply trying to float.
-case $ARCHITECTURE in
-  slc6*|ubuntu14*) ;;
-  *)
-    # automake -- requires: m4, autoconf, gettext
-    pushd automake*
-      $USE_AUTORECONF && [ -e bootstrap ] && sh ./bootstrap
-      ./configure --prefix $INSTALLROOT
-      make MAKEINFO=true ${JOBS+-j $JOBS}
-      make MAKEINFO=true install
-      hash -r
-    popd
-  ;;
-esac
-
 
 # pkgconfig -- requires: nothing special
 pushd pkg-config*
@@ -141,8 +127,8 @@ pushd pkg-config*
               --disable-host-tool \
               --with-internal-glib
   export LDFLAGS="$OLD_LDFLAGS"
-  make ${JOBS+-j $JOBS}
-  make install
+  make "${NOREGEN[@]}" ${JOBS+-j $JOBS}
+  make "${NOREGEN[@]}" install
   hash -r
 popd
 

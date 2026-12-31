@@ -1,43 +1,57 @@
 package: EvtGen
-version: "%(tag_basename)s-ship%(defaults_upper)s"
-source: https://github.com/ShipSoft/evtgen
-tag: fairshipdev
+version: "%(tag_basename)s"
+tag: R02-02-03
+source: https://gitlab.cern.ch/evtgen/evtgen
 requires:
-  - HepMC
+  - HepMC3
   - pythia
   - Tauolapp
   - PHOTOSPP
 env:
-  EVTGENDATA: "$EVTGEN_ROOT/share"
+  EVTGENDATA: "$EVTGEN_ROOT/share/EvtGen"
+build_requires:
+  - CMake
+  - alibuild-recipe-tools
 ---
 #!/bin/sh
 
-export  HEPMCLOCATION="$HEPMC_ROOT"
+# Pinned to the newest EvtGen 2.x on purpose. EvtGen R03 changed its API
+# (EvtRandomEngine gained pure virtual setSeed()/lastSeed(), and
+# EvtDecayTable::getInstance() returns a reference), but Pythia's
+# Pythia8Plugins/EvtGen.h (still in 8.319), which sndsw's FixedTargetGenerator
+# uses, is written for EvtGen 2.x and does not compile against R03.
+
+# Detect dependency paths from config tools when *_ROOT vars are not set
+: "${PYTHIA_ROOT:=$(pythia8-config --prefix 2>/dev/null)}"
 
 rsync -a $SOURCEDIR/* .
 
-./configure --hepmcdir=$HEPMC_ROOT --pythiadir=$PYTHIA_ROOT --tauoladir=$TAUOLAPP_ROOT --photosdir=$PHOTOSPP_ROOT --prefix=$INSTALLROOT CFLAGS="$CFLAGS" CXXFLAGS="$CXXFLAGS" 
+cmake $SOURCEDIR -DCMAKE_INSTALL_PREFIX=$INSTALLROOT \
+      -DCMAKE_INSTALL_LIBDIR=lib \
+      -DEVTGEN_HEPMC3=ON \
+      ${HEPMC3_ROOT:+-DHEPMC3_ROOT_DIR=$HEPMC3_ROOT} \
+      -DEVTGEN_PYTHIA=ON \
+      ${PYTHIA_ROOT:+-DPYTHIA8_ROOT_DIR=$PYTHIA_ROOT} \
+      -DEVTGEN_PHOTOS=ON \
+      ${PHOTOSPP_ROOT:+-DPHOTOSPP_ROOT_DIR=$PHOTOSPP_ROOT} \
+      -DEVTGEN_TAUOLA=ON \
+      ${TAUOLAPP_ROOT:+-DTAUOLAPP_ROOT_DIR=$TAUOLAPP_ROOT} \
+      -DEVTGEN_SUPPRESS_DEPRECATION_WARNINGS=ON \
+      -DCMAKE_CXX_STANDARD=$CMAKE_CXX_STANDARD
+make ${JOBS:+-j$JOBS} install
 
-make 
-make install
+
+TARGETS_CMAKE="$INSTALLROOT/share/EvtGen/cmake/EvtGenTargets.cmake"
+if [ -f "$TARGETS_CMAKE" ]; then
+    [ -n "$HEPMC3_ROOT" ]   && sed -i "s|${HEPMC3_ROOT}|\$ENV{HEPMC3_ROOT}|g"     "$TARGETS_CMAKE"
+    [ -n "$PYTHIA_ROOT" ]   && sed -i "s|${PYTHIA_ROOT}|\$ENV{PYTHIA_ROOT}|g"     "$TARGETS_CMAKE"
+    [ -n "$PHOTOSPP_ROOT" ] && sed -i "s|${PHOTOSPP_ROOT}|\$ENV{PHOTOSPP_ROOT}|g" "$TARGETS_CMAKE"
+    [ -n "$TAUOLAPP_ROOT" ] && sed -i "s|${TAUOLAPP_ROOT}|\$ENV{TAUOLAPP_ROOT}|g" "$TARGETS_CMAKE"
+fi
 
 # Modulefile
-MODULEDIR="$INSTALLROOT/etc/modulefiles"
-MODULEFILE="$MODULEDIR/$PKGNAME"
-mkdir -p "$MODULEDIR"
-cat > "$MODULEFILE" <<EoF
-#%Module1.0
-proc ModulesHelp { } {
-  global version
-  puts stderr "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-}
-set version $PKGVERSION-@@PKGREVISION@$PKGHASH@@
-module-whatis "ALICE Modulefile for $PKGNAME $PKGVERSION-@@PKGREVISION@$PKGHASH@@"
-# Dependencies
-module load BASE/1.0 pythia/$PYTHIA_VERSION-$PYTHIA_REVISION HepMC/$HEPMC_VERSION-$HEPMC_REVISION  Tauolapp/$TAUOLAPP_VERSION-$TAUOLAPP_REVISION PHOTOSPP/$PHOTOSPP_VERSION-$PHOTOSPP_REVISION
-# Our environment
-setenv EVTGEN_ROOT \$::env(BASEDIR)/$PKGNAME/\$version
-setenv EVTGENDATA \$::env(EVTGEN_ROOT)/share
-prepend-path LD_LIBRARY_PATH \$::env(EVTGEN_ROOT)/lib
-$([[ ${ARCHITECTURE:0:3} == osx ]] && echo "prepend-path DYLD_LIBRARY_PATH \$::env(EVTGEN_ROOT)/lib")
+mkdir -p "$INSTALLROOT/etc/modulefiles"
+alibuild-generate-module --lib > "$INSTALLROOT/etc/modulefiles/$PKGNAME"
+cat >> "$INSTALLROOT/etc/modulefiles/$PKGNAME" <<EoF
+setenv EVTGENDATA \$PKG_ROOT/share/EvtGen
 EoF
